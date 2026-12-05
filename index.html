@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Secret Deal</title>
+<style>
+  :root{
+    --bg:#0e0d12; --panel:#171620; --panel2:#1f1d2b; --line:#2e2b40;
+    --text:#ece8f5; --muted:#8d88a3; --gold:#d6b25e; --gold2:#a98a3d;
+    --red:#c0455a; --green:#4caf7d;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{min-height:100vh;background:radial-gradient(ellipse at top,#1b1830 0%,var(--bg) 60%)}
+  #app{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-family:Georgia,serif;letter-spacing:.25em;color:var(--gold);text-align:center;margin:18px 0 2px;font-size:30px}
+  .sub{text-align:center;color:var(--muted);letter-spacing:.3em;font-size:12px;margin-bottom:26px}
+  h2{font-family:Georgia,serif;color:var(--gold);font-weight:normal;margin:26px 0 10px;font-size:20px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
+  input[type=text]{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:11px 12px;border-radius:9px;font-size:15px;outline:none}
+  input[type=text]:focus{border-color:var(--gold2)}
+  button{background:var(--gold);color:#1a1405;border:0;padding:11px 18px;border-radius:9px;font-size:15px;font-weight:600;cursor:pointer}
+  button:hover{filter:brightness(1.08)}
+  button:disabled{opacity:.4;cursor:not-allowed;filter:none}
+  button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .grow{flex:1;min-width:140px}
+  .err{background:#3a1822;border:1px solid var(--red);color:#ffb4c0;padding:10px 12px;border-radius:9px;margin:12px 0}
+  .ok{color:var(--green)}
+  .muted{color:var(--muted);font-size:14px}
+  .code{font-family:ui-monospace,Menlo,monospace;font-size:26px;letter-spacing:.2em;color:var(--gold)}
+  .players{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+  .players li{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 12px;display:flex;justify-content:space-between;gap:8px}
+  .badge{font-size:12px;color:var(--gold);border:1px solid var(--gold2);border-radius:20px;padding:1px 8px}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:7px}
+  .dot.on{background:var(--green)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .card{background:var(--panel2);border:2px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;text-align:center;transition:.15s}
+  .card .pic{aspect-ratio:3/4;background:#12111a center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-family:Georgia,serif;font-size:46px;color:var(--gold2)}
+  .card .nm{padding:9px 8px;font-size:14px;min-height:44px;display:flex;align-items:center;justify-content:center}
+  .card.pickable{cursor:pointer}
+  .card.pickable:hover{border-color:var(--gold2);transform:translateY(-2px)}
+  .card.sel{border-color:var(--gold);box-shadow:0 0 0 3px rgba(214,178,94,.25)}
+  .card.mine{border-color:var(--gold2)}
+  .card.other{opacity:.35;filter:grayscale(.8)}
+  .tag{font-size:11px;color:var(--muted);padding-bottom:7px}
+  .big .grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));max-width:480px}
+  .editor{display:grid;grid-template-columns:1fr;gap:8px}
+  .erow{display:grid;grid-template-columns:28px 1fr auto 44px;gap:8px;align-items:center}
+  .erow .n{color:var(--muted);text-align:right;font-size:13px}
+  .thumb{width:44px;height:44px;border-radius:7px;background:#12111a center/cover no-repeat;border:1px solid var(--line)}
+  label.file{background:var(--panel2);border:1px dashed var(--line);border-radius:9px;padding:9px 12px;font-size:13px;cursor:pointer;color:var(--muted);white-space:nowrap}
+  label.file:hover{border-color:var(--gold2);color:var(--text)}
+  label.file input{display:none}
+  details{margin-top:18px}
+  summary{cursor:pointer;color:var(--gold);font-family:Georgia,serif;font-size:18px}
+  @media(max-width:560px){.erow{grid-template-columns:22px 1fr 44px}.erow label.file{grid-column:2/4}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+const app = document.getElementById('app');
+const urlRoom = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+const N = 12;
+
+let ws, S = null, POOL = null, draft = null, dirty = false, err = '', note = '';
+let sel = { c: null, s: null };
+let form = { name: localStorage.getItem('sd_name') || '', code: urlRoom };
+
+const loadSession = () => { try { return JSON.parse(localStorage.getItem('sd') || 'null'); } catch (e) { return null; } };
+const saveSession = (o) => localStorage.setItem('sd', JSON.stringify(o));
+const clearSession = () => localStorage.removeItem('sd');
+
+const emptyDraft = () => ({
+  characters: Array.from({ length: N }, () => ({ name: '', img: '' })),
+  secrets: Array.from({ length: N }, () => ({ name: '', img: '' })),
+});
+const normDraft = (c) => {
+  const d = emptyDraft();
+  for (const k of ['characters', 'secrets']) for (let i = 0; i < N; i++) if (c && c[k] && c[k][i]) d[k][i] = { name: c[k][i].name || '', img: c[k][i].img || '' };
+  return d;
+};
+
+// ---------- DOM helper ----------
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style') el.style.cssText = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== 'list') { try { el[k] = v; } catch (e) { el.setAttribute(k, v); } }
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+// ---------- Сеть ----------
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host);
+  ws.onopen = () => {
+    const s = loadSession();
+    if (s && (!urlRoom || urlRoom === s.code)) send({ type: 'join', code: s.code, name: s.name, token: s.token });
+    else render();
+  };
+  ws.onmessage = (e) => handle(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(connect, 1500);
+}
+
+function handle(m) {
+  if (m.type === 'joined') {
+    saveSession({ code: m.code, token: m.token, name: m.name });
+    localStorage.setItem('sd_name', m.name);
+    if (!urlRoom || urlRoom !== m.code) history.replaceState(null, '', '?room=' + m.code);
+    err = '';
+  } else if (m.type === 'state') {
+    const prev = S;
+    S = m.view;
+    err = '';
+    if (!prev || prev.state !== S.state) { sel = { c: null, s: null }; note = ''; }
+    if (S.state === 'lobby') POOL = null;
+  } else if (m.type === 'cards') {
+    draft = normDraft(m.cards); dirty = false;
+  } else if (m.type === 'pool') {
+    POOL = m.pool;
+  } else if (m.type === 'saved') {
+    dirty = false; note = 'Карты сохранены';
+  } else if (m.type === 'error') {
+    err = m.message;
+    if (!S) clearSession();
+  }
+  render();
+}
+
+// ---------- Картинки ----------
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onerror = reject;
+    fr.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const max = 360;
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', 0.75));
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+
+// ---------- Компоненты ----------
+function cardEl(c, opts = {}) {
+  const pic = h('div', { class: 'pic', style: c.img ? 'background-image:url("' + c.img + '")' : '' }, c.img ? '' : (c.name || '?').charAt(0).toUpperCase());
+  return h('div', {
+    class: 'card' + (opts.pickable ? ' pickable' : '') + (opts.sel ? ' sel' : '') + (opts.mine ? ' mine' : '') + (opts.other ? ' other' : ''),
+    onclick: opts.onclick,
+  }, pic, h('div', { class: 'nm' }, c.name), opts.tag ? h('div', { class: 'tag' }, opts.tag) : null);
+}
+
+function playersList() {
+  return h('ul', { class: 'players' }, S.players.map((p) => h('li', {},
+    h('span', {}, h('span', { class: 'dot' + (p.online ? ' on' : '') }), p.name),
+    S.state === 'dealt'
+      ? h('span', { class: p.picked ? 'ok' : 'muted' }, p.picked ? '✓ выбрал' : 'выбирает…')
+      : (p.host ? h('span', { class: 'badge' }, 'организатор') : null))));
+}
+
+function editorSection(title, key) {
+  const list = draft[key];
+  const rows = list.map((c, i) => h('div', { class: 'erow' },
+    h('span', { class: 'n' }, i + 1),
+    h('input', { type: 'text', 'data-k': key + i, placeholder: 'Название', value: c.name, maxLength: 60, oninput: (e) => { c.name = e.target.value; dirty = true; note = ''; refreshStart(); } }),
+    h('label', { class: 'file' }, c.img ? 'Заменить фото' : 'Фото', h('input', { type: 'file', accept: 'image/*', onchange: async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { c.img = await fileToDataUrl(f); dirty = true; note = ''; render(); } catch (x) { err = 'Не удалось прочитать изображение'; render(); }
+    } })),
+    h('div', { class: 'thumb', style: c.img ? 'background-image:url("' + c.img + '")' : '' })));
+  const bulk = h('label', { class: 'file' }, 'Загрузить пачку фото (по порядку, имя файла → название)', h('input', { type: 'file', accept: 'image/*', multiple: true, onchange: async (e) => {
+    const files = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, N);
+    for (let i = 0; i < files.length; i++) {
+      try {
+        list[i].img = await fileToDataUrl(files[i]);
+        if (!list[i].name) list[i].name = files[i].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+      } catch (x) {}
+    }
+    dirty = true; note = ''; render();
+  } }));
+  return h('div', { class: 'panel' }, h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:10px' }, h('b', {}, title + ' (12)'), bulk), h('div', { class: 'editor' }, rows));
+}
+
+let startBtn = null, saveBtnEl = null, hintEl = null;
+function refreshStart() {
+  if (!S || !draft) return;
+  if (startBtn) startBtn.disabled = !canStart();
+  if (saveBtnEl) saveBtnEl.disabled = !dirty;
+  if (hintEl) { hintEl.className = note ? 'ok' : 'muted'; hintEl.textContent = hintText(); }
+}
+function hintText() {
+  if (note) return note;
+  const hint = [];
+  if (S.players.length < S.min) hint.push('нужно минимум ' + S.min + ' игроков');
+  if (dirty) hint.push('сохраните изменения карт');
+  else if (S.ready.characters < N || S.ready.secrets < N) hint.push('заполните названия всех 12 персонажей и 12 тайн (сейчас ' + S.ready.characters + ' и ' + S.ready.secrets + ')');
+  return hint.length ? 'Чтобы начать: ' + hint.join(', ') : 'Всё готово';
+}
+function canStart() {
+  if (!S || !S.isHost) return false;
+  if (dirty) return false;
+  return S.players.length >= S.min && S.ready.characters === N && S.ready.secrets === N;
+}
+
+// ---------- Экраны ----------
+function homeScreen() {
+  const nameIn = h('input', { type: 'text', 'data-k': 'name', placeholder: 'Ваше имя', value: form.name, maxLength: 24, oninput: (e) => { form.name = e.target.value; } });
+  const codeIn = h('input', { type: 'text', 'data-k': 'code', placeholder: 'Код комнаты', value: form.code, maxLength: 8, style: 'text-transform:uppercase', oninput: (e) => { form.code = e.target.value; } });
+  const create = h('button', { onclick: () => send({ type: 'create', name: form.name }) }, 'Создать комнату');
+  const join = h('button', { onclick: () => send({ type: 'join', code: form.code, name: form.name }) }, 'Войти');
+  return h('div', {},
+    h('div', { class: 'panel' }, h('div', { class: 'muted', style: 'margin-bottom:8px' }, 'Как вас зовут?'), nameIn),
+    urlRoom ? null : h('div', { class: 'panel' }, h('b', {}, 'Я организатор'), h('div', { class: 'muted', style: 'margin:6px 0 12px' }, 'Создайте комнату, загрузите карты и отправьте ссылку игрокам.'), create),
+    h('div', { class: 'panel' }, h('b', {}, urlRoom ? 'Вход в комнату ' + urlRoom : 'У меня есть код'), h('div', { class: 'row', style: 'margin-top:12px' }, urlRoom ? null : h('div', { class: 'grow' }, codeIn), join)));
+}
+
+function lobbyScreen() {
+  const link = location.origin + '/?room=' + S.code;
+  const parts = [
+    h('div', { class: 'panel' },
+      h('div', { class: 'muted' }, 'Код комнаты'), h('div', { class: 'code' }, S.code),
+      h('div', { class: 'row', style: 'margin-top:12px' },
+        h('input', { type: 'text', value: link, readOnly: true, class: 'grow', onclick: (e) => e.target.select() }),
+        h('button', { class: 'ghost', onclick: (e) => { navigator.clipboard && navigator.clipboard.writeText(link); e.target.textContent = 'Скопировано'; setTimeout(() => (e.target.textContent = 'Копировать ссылку'), 1500); } }, 'Копировать ссылку'))),
+    h('h2', {}, 'Игроки ' + S.players.length + ' / ' + S.max),
+    playersList(),
+  ];
+  if (S.isHost && draft) {
+    parts.push(h('h2', {}, 'Карты'));
+    parts.push(h('div', { class: 'muted' }, 'Вы загружаете карты заранее, но кому что достанется, вы не узнаете. Раздачу делает сервер.'));
+    parts.push(editorSection('Персонажи', 'characters'));
+    parts.push(editorSection('Тайны', 'secrets'));
+    const saveBtn = h('button', { class: 'ghost', disabled: !dirty, onclick: () => send({ type: 'setCards', cards: draft }) }, 'Сохранить карты');
+    startBtn = h('button', { disabled: !canStart(), onclick: () => { if (confirm('Начать раздачу? Игроки больше не смогут присоединиться.')) send({ type: 'start' }); } }, 'Запустить раздачу');
+    saveBtnEl = saveBtn;
+    hintEl = h('span', { class: note ? 'ok' : 'muted' }, hintText());
+    parts.push(h('div', { class: 'panel row', style: 'position:sticky;bottom:10px;border-color:var(--gold2)' }, saveBtn, startBtn, hintEl));
+  } else {
+    parts.push(h('div', { class: 'panel muted' }, 'Ждём, пока организатор запустит раздачу. Страницу можно не обновлять.'));
+  }
+  return h('div', {}, parts);
+}
+
+function gameScreen() {
+  if (!POOL || !S.deal) return h('div', { class: 'panel muted' }, 'Получаем ваши карты…');
+  const d = S.deal;
+  const parts = [];
+
+  if (S.pick) {
+    parts.push(h('div', { class: 'panel ok' }, '✓ Выбор сделан. Остальные ваши карты скрыты и никому не показываются.'));
+    parts.push(h('div', { class: 'big' }, h('h2', {}, 'Ваш персонаж'), h('div', { class: 'grid' }, cardEl(POOL.characters[S.pick.c], { mine: true }))));
+    parts.push(h('div', { class: 'big' }, h('h2', {}, 'Ваша тайна'), h('div', { class: 'grid' }, cardEl(POOL.secrets[S.pick.s], { mine: true }))));
+  } else {
+    parts.push(h('div', { class: 'panel muted' }, 'Эти четыре карты достались только вам. Выберите одного персонажа и одну тайну.'));
+    parts.push(h('h2', {}, 'Ваши персонажи'));
+    parts.push(h('div', { class: 'grid' }, d.characters.map((i) => cardEl(POOL.characters[i], { pickable: true, sel: sel.c === i, onclick: () => { sel.c = i; render(); } }))));
+    parts.push(h('h2', {}, 'Ваши тайны'));
+    parts.push(h('div', { class: 'grid' }, d.secrets.map((i) => cardEl(POOL.secrets[i], { pickable: true, sel: sel.s === i, onclick: () => { sel.s = i; render(); } }))));
+    parts.push(h('div', { class: 'panel row', style: 'margin-top:20px;position:sticky;bottom:10px;border-color:var(--gold2)' },
+      h('button', { disabled: sel.c == null || sel.s == null, onclick: () => { if (confirm('Подтвердить выбор? Изменить его потом нельзя.')) send({ type: 'pick', c: sel.c, s: sel.s }); } }, 'Подтвердить выбор'),
+      h('span', { class: 'muted' }, sel.c == null || sel.s == null ? 'Выберите по одной карте из каждой группы' : 'Готово к подтверждению')));
+  }
+
+  // Общий список: показывает, какие карты у вас, а какие точно не у вас
+  const mineC = new Set(d.characters), mineS = new Set(d.secrets);
+  const poolGrid = (list, mine) => h('div', { class: 'grid' }, list.map((c, i) => cardEl(c, { mine: mine.has(i), other: !mine.has(i), tag: mine.has(i) ? 'у вас' : 'не у вас' })));
+  parts.push(h('details', {}, h('summary', {}, 'Все карты игры'),
+    h('div', { class: 'muted', style: 'margin:8px 0' }, 'Вот полный набор. Ваши 4 карты подсвечены, остальные розданы другим игрокам (или лежат в запасе, если играют 5 человек).'),
+    h('h2', {}, 'Персонажи'), poolGrid(POOL.characters, mineC), h('h2', {}, 'Тайны'), poolGrid(POOL.secrets, mineS)));
+
+  parts.push(h('h2', {}, 'Игроки'));
+  parts.push(playersList());
+
+  if (S.isHost) {
+    parts.push(h('div', { class: 'panel row', style: 'margin-top:18px' }, h('span', { class: 'muted grow' }, 'Когда все закончили, можно сыграть ещё раз с теми же игроками и картами.'),
+      h('button', { class: 'ghost', onclick: () => { if (confirm('Начать новую игру? Текущая раздача будет сброшена.')) send({ type: 'newGame' }); } }, 'Новая игра')));
+  }
+  return h('div', {}, parts);
+}
+
+// ---------- Рендер ----------
+function render() {
+  const a = document.activeElement;
+  const focusKey = a && a.dataset && a.dataset.k;
+  const selStart = focusKey ? a.selectionStart : null;
+  const scrollY = window.scrollY;
+
+  const root = h('div', {}, h('h1', {}, 'SECRET DEAL'), h('div', { class: 'sub' }, 'ТАЙНАЯ ИГРА · БЕЗ ВЕДУЩЕГО'));
+  if (err) root.append(h('div', { class: 'err' }, err));
+  startBtn = null; saveBtnEl = null; hintEl = null;
+  if (!S) root.append(homeScreen());
+  else if (S.state === 'lobby') root.append(lobbyScreen());
+  else root.append(gameScreen());
+
+  if (S && S.state !== 'lobby' || S) {
+    // кнопка выхода для обычных игроков
+    if (S && !S.isHost) root.append(h('div', { style: 'text-align:center;margin-top:30px' }, h('button', { class: 'ghost', onclick: () => { if (S.state !== 'lobby' && !confirm('Выйти из игры? Вернуться по ссылке будет нельзя.')) return; send({ type: 'leave' }); clearSession(); S = null; POOL = null; history.replaceState(null, '', location.pathname); render(); } }, 'Выйти')));
+  }
+
+  app.replaceChildren(root);
+  if (focusKey) {
+    const el = app.querySelector('[data-k="' + focusKey + '"]');
+    if (el) { el.focus(); try { el.setSelectionRange(selStart, selStart); } catch (e) {} }
+  }
+  window.scrollTo(0, scrollY);
+}
+
+render();
+connect();
+</script>
+</body>
+</html>
